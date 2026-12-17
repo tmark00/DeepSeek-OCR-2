@@ -1,5 +1,5 @@
-# Natywny Windows + Blackwell (sm_120), bez vLLM i flash-attn.
-# torch/torchvision z indeksu CUDA 12.8:
+# Native Windows + RTX 50-series (sm_120), no vLLM or flash-attn.
+# Install torch/torchvision first, from the CUDA 12.8 index:
 #   uv pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
 transformers==4.46.3
 tokenizers==0.20.3

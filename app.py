@@ -1,8 +1,9 @@
-"""DeepSeek-OCR-2: lokalne UI w przeglądarce (Gradio, tylko 127.0.0.1).
+"""DeepSeek-OCR-2: local browser app (Gradio, 127.0.0.1 only).
 
-Start: .\\ui.ps1  (albo .venv\\Scripts\\python.exe app.py [--port 7861] [--no-browser])
-Model ładuje się przy pierwszym rozpoznaniu i zostaje w pamięci GPU (~13 GB),
-dopóki nie klikniesz „Zwolnij GPU”.
+Start: .\\ui.ps1  (or .venv\\Scripts\\python.exe app.py [--port 7861] [--no-browser])
+The model loads on the first recognition and stays in GPU memory (~13 GB)
+until you click "Zwolnij GPU" (Free GPU). UI labels are in Polish; see
+WINDOWS.md for translations.
 """
 import os
 

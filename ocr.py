@@ -1,13 +1,14 @@
-"""DeepSeek-OCR-2 z wiersza poleceń (RTX 5090 Laptop, Windows, bez flash-attn).
+"""DeepSeek-OCR-2 command line (Windows, RTX 50-series, no flash-attn).
 
-Użycie:
-  .\\ocr.ps1 plik.png [plik2.jpg ...] [--out wyniki] [--free]
-  .\\ocr.ps1 dokument.pdf [--pages 1-3] [--dpi 200]
+Usage:
+  .\\ocr.ps1 file.png [file2.jpg ...] [--out wyniki] [--free]
+  .\\ocr.ps1 document.pdf [--pages 1-3] [--dpi 200]
 
-Domyślnie: dokument -> markdown z układem (<|grounding|>). --free: sam tekst.
-Dekod idzie przez graf CUDA (fast_decode.py); --hf wraca do generate z HF.
-Wyniki: <out>/<nazwa>/result.mmd, result_with_boxes.jpg, images/.
-UI w przeglądarce: .\\ui.ps1 (app.py).
+Default: document -> Markdown with layout (<|grounding|>). --free: plain text.
+Decoding runs through a CUDA Graph (fast_decode.py); --hf uses the original
+Hugging Face generate.
+Results: <out>/<name>/result.mmd, result_with_boxes.jpg, images/.
+Browser app: .\\ui.ps1 (app.py).
 """
 import argparse
 import sys
@@ -24,10 +25,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("inputs", nargs="+")
     ap.add_argument("--out", default="wyniki")
-    ap.add_argument("--free", action="store_true", help="sam tekst, bez markdownu/układu")
-    ap.add_argument("--pages", help="dla PDF, np. 1-3,7")
+    ap.add_argument("--free", action="store_true", help="plain text, no Markdown/layout")
+    ap.add_argument("--pages", help="PDF pages, e.g. 1-3,7")
     ap.add_argument("--dpi", type=int, default=200)
-    ap.add_argument("--hf", action="store_true", help="oryginalny (wolny) generate z HF")
+    ap.add_argument("--hf", action="store_true", help="original (slow) Hugging Face generate")
     args = ap.parse_args()
 
     ocr = OCR(fast=not args.hf)

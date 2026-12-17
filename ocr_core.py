@@ -1,10 +1,11 @@
-"""Wspólny rdzeń OCR dla CLI (ocr.py) i UI (app.py).
+"""Shared OCR core for the CLI (ocr.py) and the browser app (app.py).
 
-Model ładuje się raz. Strona idzie przez `model.infer` z HF z save_results=False,
-a surowe wyjście przechwytujemy z `generate`. Zapis wyników robimy sami, bo
-oryginalny zapis wywołuje `eval()` na tekście z modelu: na współrzędnych ramek
-zawsze, na całym wyjściu, gdy pojawi się w nim `line_type`. Tu współrzędne parsuje
-wyrażenie regularne, a gałąź `line_type` (wykresy geometrii) jest pominięta.
+The model is loaded once. Each page goes through the Hugging Face
+`model.infer` with save_results=False, and the raw output is captured from
+`generate`. Results are saved here rather than by the original code, because
+the original calls `eval()` on model output: always on box coordinates, and on
+the whole output when it contains `line_type`. Here a regular expression parses
+the coordinates, and the `line_type` branch (geometry plots) is skipped.
 """
 import gc
 import re
@@ -34,10 +35,10 @@ PALETTE = {
 
 @dataclass
 class PageResult:
-    markdown: str        # markdown z odnośnikami images/N.jpg
-    raw: str             # surowe wyjście modelu (z tagami ref/det)
-    boxes: Path | None   # obraz strony z ramkami układu
-    images: list[Path]   # wycięte rysunki, w kolejności odnośników
+    markdown: str        # markdown with images/N.jpg links
+    raw: str             # raw model output (with ref/det tags)
+    boxes: Path | None   # page image with layout boxes
+    images: list[Path]   # cropped figures, in link order
 
 
 def load_page_image(path):
@@ -58,7 +59,7 @@ def parse_boxes(det, w, h):
 
 
 def postprocess(raw, image, out_dir):
-    """Surowe wyjście -> markdown + obraz z ramkami + wycięte rysunki."""
+    """Raw output -> markdown + page image with boxes + cropped figures."""
     out_dir = Path(out_dir)
     (out_dir / "images").mkdir(parents=True, exist_ok=True)
     w, h = image.size

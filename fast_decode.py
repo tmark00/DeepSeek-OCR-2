@@ -1,21 +1,23 @@
-"""Dekod DeepSeek-OCR-2 nagrany jako graf CUDA.
+"""DeepSeek-OCR-2 decoding captured as a CUDA Graph.
 
-Oryginalny `generate` z HF wywołuje na każdy token ok. 530 modułów Pythona, a
-`moe_infer` w każdej warstwie MoE czeka na hosta. Na tym laptopie daje to
-ok. 60 ms na token przy prawie bezczynnym GPU. Tutaj:
+The original Hugging Face `generate` calls about 530 Python modules per token,
+and `moe_infer` waits for the host in every MoE layer. On this laptop that
+means about 60 ms per token while the GPU sits almost idle. Here:
 
-* prefill (obraz + prompt) idzie bez zmian przez `model.forward` z HF;
-* KV trafia do statycznego bufora [warstwa, 1, głowy, Lmax, 128];
-* jeden krok dekodu (embedding -> 12 warstw -> norm -> lm_head) jest nagrany
-  jako graf CUDA, osobny dla każdego przedziału długości (co BUCKET pozycji),
-  i odtwarzany jednym wywołaniem na token;
-* zachłanny wybór i zakaz powtórzeń n-gramów działają jak w HF
-  (NoRepeatNGramLogitsProcessor + argmax), ale ze słownikiem aktualizowanym
-  przyrostowo zamiast przeliczania całej sekwencji co krok.
+* prefill (image + prompt) runs unchanged through the Hugging Face
+  `model.forward`;
+* the KV cache goes into a static buffer [layer, 1, heads, Lmax, 128];
+* one decoding step (embedding -> 12 layers -> norm -> lm_head) is captured
+  as a CUDA Graph, one per length bucket of BUCKET positions, and replayed
+  with a single call per token;
+* greedy selection and the n-gram repetition ban behave exactly like Hugging
+  Face (NoRepeatNGramLogitsProcessor + argmax), but the n-gram table is
+  updated incrementally instead of being rebuilt from the whole sequence at
+  every step.
 
-Matematyka kroku powtarza kolejność operacji z kodu HF (LlamaAttention eager,
-DeepseekV2MoE, RMSNorm), łącznie z kontekstem autocast bf16, w którym `infer`
-wywołuje `generate`.
+The step's maths follows the order of operations in the Hugging Face code
+(eager LlamaAttention, DeepseekV2MoE, RMSNorm), including the bf16 autocast
+context in which `infer` calls `generate`.
 """
 import math
 import types
@@ -53,8 +55,8 @@ class GraphDecoder:
         self.pool = torch.cuda.graph_pool_handle()
         self.mask_min = torch.finfo(dt).min
 
-        # Wagi ekspertów routowanych w jednym tensorze na warstwę; moduły
-        # dostają widoki, więc pamięć się nie podwaja.
+        # Routed expert weights stacked into one tensor per layer; the modules
+        # get views into it, so memory is not doubled.
         self.moe = {}
         for i, layer in enumerate(self.layers):
             mlp = layer.mlp
@@ -68,7 +70,7 @@ class GraphDecoder:
                 stacks[name] = w
             self.moe[i] = (stacks, mlp.experts[0].act_fn)
 
-    # ---- jeden krok dekodu (nagrywany) ------------------------------------
+    # ---- one decoding step (captured) ---------------------------------------
     def _routed(self, i, x, topk_idx, topk_w):
         (w, act) = self.moe[i]
         idx = topk_idx[0]
@@ -124,8 +126,8 @@ class GraphDecoder:
         g = self.graphs.get(L)
         if g is not None:
             return g
-        # Rozgrzewka na bocznym strumieniu (zapisuje KV na bieżącej pozycji
-        # tymi samymi wartościami, które potem zapisze odtworzenie grafu).
+        # Warm up on a side stream (writes KV at the current position with the
+        # same values the graph replay will write afterwards).
         s = torch.cuda.Stream()
         s.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(s):
@@ -138,7 +140,7 @@ class GraphDecoder:
         self.graphs[L] = (g, self.logits_out, self.top_out)
         return self.graphs[L]
 
-    # ---- zastępstwo dla model.generate -----------------------------------
+    # ---- drop-in replacement for model.generate -----------------------------------
     @torch.no_grad()
     def generate(self, input_ids, images=None, images_seq_mask=None, images_spatial_crop=None,
                  eos_token_id=None, streamer=None, max_new_tokens=8192,

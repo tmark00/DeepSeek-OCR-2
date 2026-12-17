@@ -1,7 +1,7 @@
 <!-- markdownlint-disable first-line-h1 -->
 <!-- markdownlint-disable html -->
 
-> **Ten fork:** natywnie pod Windows na RTX 50xx (sm_120), szybki dekod na grafie CUDA, lokalne UI i CLI. Zobacz [WINDOWS.md](WINDOWS.md).
+> **About this fork:** it runs natively on Windows with RTX 50-series GPUs, about 10× faster thanks to CUDA Graph decoding, and adds a simple browser app and a command-line tool. Start with [WINDOWS.md](WINDOWS.md).
 
 <!-- markdownlint-disable no-duplicate-header -->
 

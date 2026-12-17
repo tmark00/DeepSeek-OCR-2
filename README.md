@@ -1,7 +1,7 @@
 <!-- markdownlint-disable first-line-h1 -->
 <!-- markdownlint-disable html -->
 
-> **About this fork:** it runs natively on Windows with RTX 50-series GPUs, about 10× faster thanks to CUDA Graph decoding, and adds a simple browser app and a command-line tool. Start with [WINDOWS.md](WINDOWS.md).
+> **About this fork:** native Windows on RTX 50-series (sm_120) without WSL/vLLM/flash-attn, CUDA Graph decoding (~10× faster, token-identical to HF `generate`), no `eval()` on model output, and a local Gradio UI (EN/PL) plus CLI. See [WINDOWS.md](WINDOWS.md) · [po polsku](WINDOWS.pl.md).
 
 <!-- markdownlint-disable no-duplicate-header -->
 

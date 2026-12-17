@@ -1,140 +1,162 @@
-# DeepSeek-OCR-2 on Windows with an RTX 50-series GPU
+**English** | [Polski](WINDOWS.pl.md)
 
-This fork lets you run [DeepSeek-OCR-2](https://github.com/deepseek-ai/DeepSeek-OCR-2) on your
-own Windows PC with a recent NVIDIA card (RTX 50-series, "Blackwell"). You give it a scanned
-page, a photo of a document or a PDF, and it gives you back the text as Markdown, with tables,
-formulas and figures included.
+# DeepSeek-OCR-2 on native Windows / Blackwell (sm_120)
 
-You don't need WSL, Docker, vLLM or flash-attn. Everything runs locally and nothing is uploaded
-anywhere.
+This fork runs [DeepSeek-OCR-2](https://github.com/deepseek-ai/DeepSeek-OCR-2) natively on Windows
+with RTX 50-series GPUs, without WSL, vLLM or flash-attn. On top of the original Hugging Face path
+it adds:
 
-**What this fork adds:**
+- **CUDA Graph decoding.** About 10× faster per page, and the output is token-identical to HF
+  `generate`.
+- **A shared OCR core** that no longer calls `eval()` on model output.
+- **A local Gradio UI** (EN/PL) and a CLI.
 
-- **It works on RTX 50-series cards.** The original instructions use CUDA 11.8, which can't
-  run on these GPUs at all.
-- **It's about 10× faster.** A dense A4 page takes 4–10 seconds instead of 1–2 minutes, and
-  the text you get is identical.
-- **A simple app in your browser.** Drag in a file, click a button, read or download the
-  result.
-- **A command-line tool** if you prefer scripts.
+Reference machine: RTX 5090 Laptop (24 GB, 82 SMs), driver 621.40, torch 2.11.0+cu128,
+transformers 4.46.3. Peak VRAM is 12.9 GiB.
 
-Tested on an RTX 5090 Laptop GPU (24 GB). The model needs about 13 GB of GPU memory, so a card
-with 16 GB or more should work.
+## Why not the upstream setup
+
+Upstream pins CUDA 11.8, torch 2.6, vLLM 0.8.5 and flash-attn 2.7.3. CUDA 11.8 cannot target
+sm_120, so every kernel launch fails with `no kernel image is available`. This fork uses the HF
+transformers path with torch built for CUDA 12.8.
+
+Attention runs as `eager`. The decoder's `ATTENTION_CLASSES` offers only `eager` and
+`flash_attention_2`, and there are no flash-attn wheels for Windows on sm_120. The vision
+encoder already uses SDPA internally.
 
 ## Install
 
-You need an up-to-date NVIDIA driver (one that supports CUDA 12.8), Git and
-[uv](https://docs.astral.sh/uv/), a fast Python package manager. Open PowerShell and run:
+You need an NVIDIA driver with CUDA 12.8 support, Git and [uv](https://docs.astral.sh/uv/).
 
 ```powershell
 git clone https://github.com/tmark00/DeepSeek-OCR-2.git
 cd DeepSeek-OCR-2
-
-# Python environment
 uv venv -p 3.12 .venv
-
-# PyTorch with RTX 50-series support
 uv pip install -p .venv\Scripts\python.exe torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
-
-# Everything else
 uv pip install -p .venv\Scripts\python.exe -r requirements-windows.txt
-
-# Model weights (about 7 GB, downloaded once from Hugging Face)
 .venv\Scripts\python.exe -c "from huggingface_hub import snapshot_download as s; s('deepseek-ai/DeepSeek-OCR-2', local_dir='weights')"
 ```
 
-## Use the app
+The weights are about 6.8 GB of BF16 safetensors. The model's `trust_remote_code` modules are
+loaded from `weights/`.
+
+## Usage
+
+### UI
 
 ```powershell
-.\ui.ps1
+.\ui.ps1            # http://127.0.0.1:7861, bound to loopback only
 ```
 
-Your browser opens at `http://127.0.0.1:7861`. The app is only reachable from your own computer.
+- **Input:** images or PDFs. PDFs are rasterized with PyMuPDF at a DPI you choose and an
+  optional page range such as `1-3,7`.
+- **Modes:** *Markdown with layout* (the `<|grounding|>` prompt) or *Plain text* (`Free OCR.`).
+- **Output:** rendered Markdown (KaTeX for `\(..\)` / `\[..\]`), the raw Markdown, layout boxes
+  per page, and a zip with the combined `.md` and the cropped figures. A copy goes to
+  `wyniki_ui/<timestamp>_<name>/`.
+- **Model lifetime:** the model loads on the first request and stays resident. *Free GPU* drops
+  it and releases the CUDA caching allocator. About 400 MiB of CUDA context remains.
+- **Language:** the EN/PL switch in the top-right corner is stored in the browser's
+  localStorage.
 
-1. Drag in one or more images or PDFs. For a PDF you can pick pages, for example `1-3,7`.
-2. Choose a mode:
-   - **Markdown z układem** ("Markdown with layout") keeps headings, tables, formulas and
-     figures.
-   - **Sam tekst** ("Plain text") gives just the text.
-3. Click **Rozpoznaj** ("Recognize").
-
-You get four views of the result:
-
-- a **preview** with formulas and figures rendered;
-- the **raw Markdown**, ready to copy;
-- each page with **coloured boxes** showing what the model detected: titles, paragraphs,
-  tables and images;
-- a **zip download** with the `.md` file and the cropped figures.
-
-The first run loads the model, which takes 15–20 seconds. After that the model stays in GPU
-memory, so later pages start right away. Click **Zwolnij GPU** ("Free GPU") when you need the
-memory back for something else. Results are also saved to the `wyniki_ui\` folder.
-
-The app's buttons are labelled in Polish. The English translations are given above.
-
-## Use the command line
+### CLI
 
 ```powershell
-.\ocr.ps1 scan.png                            # one image
-.\ocr.ps1 document.pdf --pages 1-3,7          # selected PDF pages
-.\ocr.ps1 scan.jpg --free                     # plain text, no layout
+.\ocr.ps1 scan.png
+.\ocr.ps1 doc.pdf --pages 1-3,7 --dpi 200
+.\ocr.ps1 scan.jpg --free        # plain-text prompt
+.\ocr.ps1 scan.jpg --hf          # original HF generate, for A/B checks
 ```
 
-Each page gets a folder in `wyniki\` with `result.mmd` (the Markdown),
-`result_with_boxes.jpg` and an `images\` folder of cropped figures.
+Each page writes `wyniki/<name>/result.mmd`, `result_with_boxes.jpg` and `images/`.
 
-## Why it's faster
+## CUDA Graph decoding (`fast_decode.py`)
 
-To write each word of the output, the model runs a few hundred small steps on the GPU. The
-original code sends those steps to the GPU one at a time from Python. On Windows each hand-off
-costs about 15–25 microseconds, which is much longer than the GPU needs to do the step. So the
-GPU spends most of its time waiting for the next step, and you get about 13 words per second.
+**The problem.** HF `generate` is launch-bound here. Each decoded token runs about 530 Python
+module calls and about 600 kernels. Each launch costs 14–23 µs under WDDM (measured with
+back-to-back bf16 adds and 896×1280 GEMVs). In addition, `DeepseekV2MoE.moe_infer` calls
+`tokens_per_expert.cpu()` in each of the 11 MoE layers. The result is about 60 ms per token at
+about 13 tok/s, while the GPU sits in P8 at 0–11% utilization.
 
-This fork records all those steps once as a **CUDA Graph**, a ready-made list the GPU can
-replay with a single command. The maths is the same and runs in the same order, so the
-output is the same. The Python overhead is gone.
+Removing the per-layer host sync on its own changes nothing measurable: the Python overhead
+dominates. The fix is to take Python out of the decode loop.
 
-| Test page (from the DeepSeek paper) | Original | This fork | Same output? |
+**How the replacement works.** `model.generate` is replaced with an implementation that:
+
+1. **Prefill.** Runs prefill (vision encoder plus prompt) through the unmodified HF
+   `forward`, then copies the legacy KV tuple into a static buffer of shape
+   `[12 layers, 1, 10 heads, Lmax=10240, 128]` in bf16 (about 600 MB).
+2. **Decode step.** Reimplements one step against the model's own modules: embedding,
+   RMSNorm, q/k/v/o projections, `rotary_emb`, the MoE gate, shared experts, the final norm and
+   `lm_head`. Two pieces are new:
+   - Attention writes the current K/V with `index_copy_` at a device-side position and attends
+     over `K[:, :, :L]` under an additive mask (`finfo(bf16).min` above the current position).
+   - Routed experts are stacked once per layer into `[64, ·, ·]` tensors. The originals become
+     views, so no memory is duplicated. Experts are selected with a device-side gather on
+     `topk_idx`, with no host sync.
+3. **Capture.** Captures that step as a `torch.cuda.CUDAGraph` per 1024-position bucket
+   (`L = ceil((pos+1)/1024)·1024`), lazily, from a shared memory pool. Each token costs one
+   `replay()` plus one `.item()` on the argmax.
+4. **Token selection.** Keeps greedy decoding and `no_repeat_ngram_size=20` on the host, with
+   the same rule as `NoRepeatNGramLogitsProcessor`. The n-gram table is updated incrementally
+   (O(1) per token) instead of being rebuilt from the whole sequence at every step. The banned
+   set is applied only when the raw argmax falls into it.
+
+**Numerics.** The step follows the HF op order and dtypes. Everything runs under the same bf16
+autocast that `infer` uses, captured with `cache_enabled=False`. Softmax is computed in FP32
+and cast back to bf16, and the MoE combine also runs in FP32. The only structural difference
+is that attention runs over a masked, bucket-padded key range instead of the exact length.
+
+**Verification.** Greedy output was compared against HF `generate` on four pages of the bundled
+paper PDF, with dense text, formulas and a figure. All four are identical character for
+character.
+
+| Page | HF `generate` | CUDA Graph | Output |
 |---|---|---|---|
-| page 3 | 72–132 s | 7.7 s | yes, character for character |
-| page 9 | 85–102 s | 8.1 s | yes |
-| page 6 | 21.3 s | 4.7 s | yes |
-| page 7 | 24.1 s | 3.8 s | yes |
+| 3 | 72–132 s | 7.7 s | identical |
+| 9 | 85–102 s | 8.1 s | identical |
+| 6 | 21.3 s | 4.7 s | identical |
+| 7 | 24.1 s | 3.8 s | identical |
 
-The original timings vary a lot from run to run. The fork's timings stay steady.
+HF timings vary widely between runs because the launch-bound path is sensitive to GPU power-state
+transitions. The graph path is stable. A single `.\ocr.ps1` run also pays about 15 s of model
+load, which the UI pays only once.
 
-## A safety fix
+## Result saving without `eval()` (`ocr_core.py`)
 
-When the original code saves results, it runs part of the model's output as Python code
-(`eval()`). The coordinates of every detected box always go through it, and under some
-conditions the whole output does. Since the output comes from whatever document you feed in,
-a crafted document could make it run arbitrary code. This fork reads the box coordinates with a
-plain text pattern and never executes the output. The only feature dropped is a rarely used
-geometry-diagram renderer.
+Upstream `infer(save_results=True)` calls `eval()` on model output in two places:
 
-## What changed in the code
+- in `extract_coordinates_and_label`, on every `<|det|>` coordinate string;
+- on the whole output, when it contains `line_type` (the geometry-plot branch).
 
-| File | What it does |
+Since the output transcribes arbitrary input documents, this is code execution driven by
+document content. `ocr_core.py` calls `infer(save_results=False)`, captures the token IDs from
+`generate` and does its own post-processing:
+
+- coordinates are parsed with a numeric regex and scaled from the 0–999 grid;
+- figures are cropped and the image refs are rewritten as `images/N.jpg`;
+- the layout boxes are drawn.
+
+The geometry-plot branch is not implemented. Markdown output is otherwise identical to
+upstream.
+
+## Files
+
+| File | Role |
 |---|---|
-| `fast_decode.py` | The CUDA Graph text generator that replaces the slow original. |
-| `ocr_core.py` | Shared code for loading the model, turning PDFs into images and saving results safely. |
-| `app.py`, `ui.ps1` | The browser app, built with [Gradio](https://www.gradio.app/). |
-| `ocr.py`, `ocr.ps1` | The command-line tool. |
-| `requirements-windows.txt` | Python packages for this setup. |
-
-For the technically curious: reading the image and the prompt still uses the original Hugging
-Face code. The model's memory of earlier text (the key-value cache) is copied into a
-fixed-size buffer. Then one decoding step, covering 12 layers of attention and a mixture of
-experts that picks 6 of 64, is captured as a CUDA Graph for each 1024-token range. Greedy
-decoding and the `no_repeat_ngram_size=20` rule work exactly as in Hugging Face, but the rule
-is tracked incrementally instead of being recomputed from scratch at every step.
+| `fast_decode.py` | Static-KV decode step, CUDA Graph capture per bucket, and the `generate` replacement. |
+| `ocr_core.py` | Model loading, PDF rasterization, output capture and safe post-processing. |
+| `app.py`, `ui.ps1` | Gradio UI with EN/PL strings. |
+| `ocr.py`, `ocr.ps1` | CLI. |
+| `requirements-windows.txt` | Dependency pins for this setup. torch is installed separately from the cu128 index. |
 
 ## Limitations
 
-- **Very long pages.** The fixed-size buffer holds 10,240 tokens in total. On a page with a
-  large image prompt, the maximum output is therefore a little below the original 8,192
-  tokens. Normal pages are nowhere near this.
-- **Short pages.** On short pages most of the time now goes into reading the image, which this
-  fork doesn't speed up.
-- **vLLM.** Only the Hugging Face path was changed. The original vLLM scripts in
-  `DeepSeek-OCR2-master/DeepSeek-OCR2-vllm` are untouched and don't run on Windows.
+- **Output length.** `Lmax = 10240` covers prompt plus output. With a long visual prompt (up to
+  about 1,120 image tokens plus text), the effective `max_new_tokens` is slightly below
+  upstream's 8,192.
+- **Prefill.** Prefill and the vision encoder (SAM and the Qwen2-based encoder) still run
+  through HF. On short pages they now dominate wall time.
+- **Batch size.** Pages are processed one at a time, with batch size 1.
+- **vLLM.** The upstream vLLM scripts (`DeepSeek-OCR2-master/DeepSeek-OCR2-vllm`) are unchanged
+  and are not supported on Windows.

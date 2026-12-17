@@ -2,8 +2,8 @@
 
 Start: .\\ui.ps1  (or .venv\\Scripts\\python.exe app.py [--port 7861] [--no-browser])
 The model loads on the first recognition and stays in GPU memory (~13 GB)
-until you click "Zwolnij GPU" (Free GPU). UI labels are in Polish; see
-WINDOWS.md for translations.
+until you click "Free GPU". The UI language (EN/PL) is chosen in the top-right
+corner and remembered in the browser's localStorage; --lang sets the default.
 """
 import os
 
@@ -34,8 +34,67 @@ LATEX = [
 ]
 IMG_REF = re.compile(r"!\[\]\(images/(\d+)\.jpg\)")
 
+T = {
+    "en": {
+        "title": "## DeepSeek-OCR-2 · local",
+        "files": "Images or PDF",
+        "mode": "Mode",
+        "mode_md": "Markdown with layout",
+        "mode_free": "Plain text",
+        "pages": "PDF pages",
+        "pages_ph": "all, or e.g. 1-3,7",
+        "dpi": "PDF render DPI",
+        "run": "Recognize",
+        "free_gpu": "Free GPU",
+        "tab_preview": "Preview",
+        "tab_raw": "Markdown",
+        "tab_layout": "Layout",
+        "gallery": "Layout boxes",
+        "download": "Download (.md + figures, zip)",
+        "not_loaded": "Model not loaded.",
+        "loaded": "Model in GPU memory ({gib:.1f} GiB).",
+        "no_files": "Add an image or a PDF.",
+        "no_pages": "No pages to recognize (check the page range).",
+        "loading": "Loading the model (15–20 s)…",
+        "page": "Page {i}/{n}",
+        "working": "Recognizing {name} ({i}/{n})…",
+        "done": "Done: {n} page(s) in {t:.1f} s. Saved to {job}. {gpu}",
+    },
+    "pl": {
+        "title": "## DeepSeek-OCR-2 · lokalnie",
+        "files": "Obrazy albo PDF",
+        "mode": "Tryb",
+        "mode_md": "Markdown z układem",
+        "mode_free": "Sam tekst",
+        "pages": "Strony PDF",
+        "pages_ph": "wszystkie, albo np. 1-3,7",
+        "dpi": "DPI renderu PDF",
+        "run": "Rozpoznaj",
+        "free_gpu": "Zwolnij GPU",
+        "tab_preview": "Podgląd",
+        "tab_raw": "Markdown",
+        "tab_layout": "Układ",
+        "gallery": "Ramki układu",
+        "download": "Pobierz (.md + rysunki, zip)",
+        "not_loaded": "Model nie jest załadowany.",
+        "loaded": "Model w pamięci GPU ({gib:.1f} GiB).",
+        "no_files": "Dodaj obraz albo PDF.",
+        "no_pages": "Nie znalazłem stron do rozpoznania (sprawdź zakres stron).",
+        "loading": "Ładuję model (15–20 s)…",
+        "page": "Strona {i}/{n}",
+        "working": "Rozpoznaję {name} ({i}/{n})…",
+        "done": "Gotowe: {n} str. w {t:.1f} s. Zapisano w {job}. {gpu}",
+    },
+}
+LANGS = [("English", "en"), ("Polski", "pl")]
+DEFAULT_LANG = "en"
+
 _lock = threading.Lock()
 _ocr = None
+
+
+def tr(lang):
+    return T.get(lang, T[DEFAULT_LANG])
 
 
 def get_ocr():
@@ -45,20 +104,19 @@ def get_ocr():
     return _ocr
 
 
-def gpu_status():
+def gpu_status(lang):
     if _ocr is None:
-        return "Model nie jest załadowany."
-    used = torch.cuda.memory_allocated() / 2**30
-    return f"Model w pamięci GPU ({used:.1f} GiB)."
+        return tr(lang)["not_loaded"]
+    return tr(lang)["loaded"].format(gib=torch.cuda.memory_allocated() / 2**30)
 
 
-def unload():
+def unload(lang):
     global _ocr
     with _lock:
         if _ocr is not None:
             _ocr.close()
             _ocr = None
-    return gpu_status()
+    return gpu_status(lang)
 
 
 def inline_images(md, page_dir):
@@ -85,29 +143,30 @@ def collect_pages(files, pages, dpi, tmp):
     return out
 
 
-def recognize(files, mode, pages, dpi, progress=gr.Progress()):
-    free = mode == "Sam tekst"
+def recognize(files, mode, pages, dpi, lang, progress=gr.Progress()):
+    t = tr(lang)
+    free = mode == "free"
     if not files:
-        yield "", "", [], None, "Dodaj obraz albo PDF."
+        yield "", "", [], None, t["no_files"]
         return
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    name = Path(files[0]).stem if len(files) == 1 else f"{len(files)}-plikow"
+    name = Path(files[0]).stem if len(files) == 1 else f"{len(files)}-files"
     job = OUT_ROOT / f"{stamp}_{name}"
     job.mkdir(parents=True, exist_ok=True)
     preview, combined, gallery = [], [], []
     with _lock, tempfile.TemporaryDirectory() as tmp:
         imgs = collect_pages(files, pages, int(dpi), tmp)
         if not imgs:
-            yield "", "", [], None, "Nie znalazłem stron do rozpoznania (sprawdź zakres stron)."
+            yield "", "", [], None, t["no_pages"]
             return
         if _ocr is None:
-            yield "", "", [], None, "Ładuję model (kilkanaście sekund)…"
+            yield "", "", [], None, t["loading"]
         ocr = get_ocr()
         t_all = time.perf_counter()
         for i, img in enumerate(imgs):
-            progress((i, len(imgs)), desc=f"Strona {i + 1}/{len(imgs)}")
+            progress((i, len(imgs)), desc=t["page"].format(i=i + 1, n=len(imgs)))
             yield ("\n\n---\n\n".join(preview), "\n\n".join(combined), gallery, None,
-                   f"Rozpoznaję {img.name} ({i + 1}/{len(imgs)})…")
+                   t["working"].format(name=img.name, i=i + 1, n=len(imgs)))
             page_dir = job / img.stem
             t0 = time.perf_counter()
             res = ocr.run(img, page_dir, free=free)
@@ -122,36 +181,70 @@ def recognize(files, mode, pages, dpi, progress=gr.Progress()):
         archive = shutil.make_archive(str(job), "zip", job)
         total = time.perf_counter() - t_all
     yield ("\n\n---\n\n".join(preview), "\n\n".join(combined), gallery, archive,
-           f"Gotowe: {len(imgs)} str. w {total:.1f} s. Zapisano w {job}. {gpu_status()}")
+           t["done"].format(n=len(imgs), t=total, job=job, gpu=gpu_status(lang)))
 
 
-def build():
+def build(default_lang):
+    t = tr(default_lang)
     with gr.Blocks(title="DeepSeek-OCR-2") as ui:
-        gr.Markdown("## DeepSeek-OCR-2 · lokalnie")
+        stored = gr.BrowserState(default_lang, storage_key="deepseek-ocr2-lang")
+        with gr.Row(equal_height=True):
+            title = gr.Markdown(t["title"])
+            lang = gr.Radio(LANGS, value=default_lang, show_label=False, container=False,
+                            scale=0, min_width=220)
         with gr.Row():
             with gr.Column(scale=1, min_width=300):
-                files = gr.File(label="Obrazy albo PDF", file_count="multiple",
+                files = gr.File(label=t["files"], file_count="multiple",
                                 file_types=[".pdf", *sorted(IMAGE_EXT)])
-                mode = gr.Radio(["Markdown z układem", "Sam tekst"], value="Markdown z układem",
-                                label="Tryb")
-                pages = gr.Textbox(label="Strony PDF", placeholder="wszystkie, albo np. 1-3,7")
-                dpi = gr.Slider(120, 300, value=200, step=10, label="DPI renderu PDF")
-                run = gr.Button("Rozpoznaj", variant="primary")
-                status = gr.Markdown(gpu_status())
-                free_btn = gr.Button("Zwolnij GPU")
+                mode = gr.Radio([(t["mode_md"], "md"), (t["mode_free"], "free")], value="md",
+                                label=t["mode"])
+                pages = gr.Textbox(label=t["pages"], placeholder=t["pages_ph"])
+                dpi = gr.Slider(120, 300, value=200, step=10, label=t["dpi"])
+                run = gr.Button(t["run"], variant="primary")
+                status = gr.Markdown(gpu_status(default_lang))
+                free_btn = gr.Button(t["free_gpu"])
             with gr.Column(scale=3):
                 with gr.Tabs():
-                    with gr.Tab("Podgląd"):
+                    with gr.Tab(t["tab_preview"]) as tab_preview:
                         preview = gr.Markdown(latex_delimiters=LATEX, sanitize_html=True,
                                               height=720)
-                    with gr.Tab("Markdown"):
+                    with gr.Tab(t["tab_raw"]) as tab_raw:
                         raw = gr.Textbox(label="Markdown", lines=30, max_lines=60,
                                          buttons=["copy"])
-                    with gr.Tab("Układ"):
-                        gallery = gr.Gallery(label="Ramki układu", columns=2, height=720)
-                download = gr.File(label="Pobierz (.md + rysunki, zip)")
-        run.click(recognize, [files, mode, pages, dpi], [preview, raw, gallery, download, status])
-        free_btn.click(unload, None, status)
+                    with gr.Tab(t["tab_layout"]) as tab_layout:
+                        gallery = gr.Gallery(label=t["gallery"], columns=2, height=720)
+                download = gr.File(label=t["download"])
+
+        relabeled = [lang, title, files, mode, pages, dpi, run, status, free_btn,
+                     tab_preview, tab_raw, tab_layout, gallery, download]
+
+        def apply_lang(code, current_mode=None):
+            code = code if code in T else default_lang
+            t = tr(code)
+            return [
+                gr.Radio(value=code),
+                gr.Markdown(t["title"]),
+                gr.File(label=t["files"]),
+                gr.Radio(choices=[(t["mode_md"], "md"), (t["mode_free"], "free")],
+                         value=current_mode or "md", label=t["mode"]),
+                gr.Textbox(label=t["pages"], placeholder=t["pages_ph"]),
+                gr.Slider(label=t["dpi"]),
+                gr.Button(t["run"]),
+                gr.Markdown(gpu_status(code)),
+                gr.Button(t["free_gpu"]),
+                gr.Tab(label=t["tab_preview"]),
+                gr.Tab(label=t["tab_raw"]),
+                gr.Tab(label=t["tab_layout"]),
+                gr.Gallery(label=t["gallery"]),
+                gr.File(label=t["download"]),
+            ]
+
+        ui.load(apply_lang, [stored], relabeled)
+        lang.input(lambda code, m: [*apply_lang(code, m), code], [lang, mode],
+                   [*relabeled, stored])
+        run.click(recognize, [files, mode, pages, dpi, lang],
+                  [preview, raw, gallery, download, status])
+        free_btn.click(unload, lang, status)
     return ui
 
 
@@ -159,11 +252,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=7861)
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--lang", choices=sorted(T), default=DEFAULT_LANG,
+                    help="default UI language before the browser stores a choice")
     args = ap.parse_args()
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding="utf-8", errors="replace")
     OUT_ROOT.mkdir(exist_ok=True)
-    build().queue(default_concurrency_limit=1).launch(
+    build(args.lang).queue(default_concurrency_limit=1).launch(
         server_name="127.0.0.1", server_port=args.port, inbrowser=not args.no_browser,
         allowed_paths=[str(OUT_ROOT)],
     )

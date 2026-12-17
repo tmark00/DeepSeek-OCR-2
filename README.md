@@ -1,5 +1,8 @@
 <!-- markdownlint-disable first-line-h1 -->
 <!-- markdownlint-disable html -->
+
+> **Ten fork:** natywnie pod Windows na RTX 50xx (sm_120), szybki dekod na grafie CUDA, lokalne UI i CLI. Zobacz [WINDOWS.md](WINDOWS.md).
+
 <!-- markdownlint-disable no-duplicate-header -->
 
 

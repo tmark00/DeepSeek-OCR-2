@@ -1,0 +1,15 @@
+# Natywny Windows + Blackwell (sm_120), bez vLLM i flash-attn.
+# torch/torchvision z indeksu CUDA 12.8:
+#   uv pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
+transformers==4.46.3
+tokenizers==0.20.3
+huggingface_hub<1.0
+accelerate
+PyMuPDF
+img2pdf
+einops
+easydict
+addict
+Pillow
+numpy
+gradio>=6,<7

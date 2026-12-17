@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+weights/
+wyniki/
+wyniki_ui/
+.gradio/

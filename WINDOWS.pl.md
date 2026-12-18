@@ -56,6 +56,8 @@ z `weights/`.
   `wyniki_ui/<znacznik_czasu>_<nazwa>/`.
 - **Czas życia modelu:** model ładuje się przy pierwszym żądaniu i zostaje w pamięci.
   *Zwolnij GPU* usuwa go i opróżnia cache alokatora CUDA. Zostaje ok. 400 MiB kontekstu CUDA.
+  *Zakończ* zwalnia model i kończy proces serwera, więc w RAM ani w VRAM nic nie zostaje;
+  okno startowe zamyka się razem z nim.
 - **Język:** przełącznik EN/PL w prawym górnym rogu zapamiętuje wybór w localStorage
   przeglądarki.
 

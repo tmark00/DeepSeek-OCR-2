@@ -2,7 +2,8 @@
 
 Start: .\\ui.ps1  (or .venv\\Scripts\\python.exe app.py [--port 7861] [--no-browser])
 The model loads on the first recognition and stays in GPU memory (~13 GB)
-until you click "Free GPU". The UI language (EN/PL) is chosen in the top-right
+until you click "Free GPU". "Quit" frees the model and stops the server process.
+The UI language (EN/PL) is chosen in the top-right
 corner and remembered in the browser's localStorage; --lang sets the default.
 """
 import os
@@ -46,6 +47,8 @@ T = {
         "dpi": "PDF render DPI",
         "run": "Recognize",
         "free_gpu": "Free GPU",
+        "quit": "Quit (stop server and free memory)",
+        "quit_done": "Stopped: model and server removed from memory. You can close this tab.",
         "tab_preview": "Preview",
         "tab_raw": "Markdown",
         "tab_layout": "Layout",
@@ -71,6 +74,8 @@ T = {
         "dpi": "DPI renderu PDF",
         "run": "Rozpoznaj",
         "free_gpu": "Zwolnij GPU",
+        "quit": "Zakończ (wyłącz serwer i zwolnij pamięć)",
+        "quit_done": "Zakończono: model i serwer usunięte z pamięci. Możesz zamknąć tę kartę.",
         "tab_preview": "Podgląd",
         "tab_raw": "Markdown",
         "tab_layout": "Układ",
@@ -117,6 +122,19 @@ def unload(lang):
             _ocr.close()
             _ocr = None
     return gpu_status(lang)
+
+
+def quit_app(lang):
+    """Free the model, then end the process shortly after this reply reaches the browser.
+
+    Waits for a running recognition (the lock) so its files are written completely.
+    os._exit skips Gradio's non-daemon server threads, which would otherwise keep the
+    process alive; the OS releases the CUDA context and all host memory with it.
+    """
+    unload(lang)
+    print("Quit requested from the UI; exiting.", flush=True)
+    threading.Timer(1.0, os._exit, (0,)).start()
+    return tr(lang)["quit_done"]
 
 
 def inline_images(md, page_dir):
@@ -203,6 +221,7 @@ def build(default_lang):
                 run = gr.Button(t["run"], variant="primary")
                 status = gr.Markdown(gpu_status(default_lang))
                 free_btn = gr.Button(t["free_gpu"])
+                quit_btn = gr.Button(t["quit"], variant="stop")
             with gr.Column(scale=3):
                 with gr.Tabs():
                     with gr.Tab(t["tab_preview"]) as tab_preview:
@@ -215,7 +234,7 @@ def build(default_lang):
                         gallery = gr.Gallery(label=t["gallery"], columns=2, height=720)
                 download = gr.File(label=t["download"])
 
-        relabeled = [lang, title, files, mode, pages, dpi, run, status, free_btn,
+        relabeled = [lang, title, files, mode, pages, dpi, run, status, free_btn, quit_btn,
                      tab_preview, tab_raw, tab_layout, gallery, download]
 
         def apply_lang(code, current_mode=None):
@@ -232,6 +251,7 @@ def build(default_lang):
                 gr.Button(t["run"]),
                 gr.Markdown(gpu_status(code)),
                 gr.Button(t["free_gpu"]),
+                gr.Button(t["quit"]),
                 gr.Tab(label=t["tab_preview"]),
                 gr.Tab(label=t["tab_raw"]),
                 gr.Tab(label=t["tab_layout"]),
@@ -245,6 +265,7 @@ def build(default_lang):
         run.click(recognize, [files, mode, pages, dpi, lang],
                   [preview, raw, gallery, download, status])
         free_btn.click(unload, lang, status)
+        quit_btn.click(quit_app, lang, status)
     return ui
 
 

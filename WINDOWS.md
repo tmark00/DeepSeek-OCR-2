@@ -55,7 +55,8 @@ loaded from `weights/`.
   per page, and a zip with the combined `.md` and the cropped figures. A copy goes to
   `wyniki_ui/<timestamp>_<name>/`.
 - **Model lifetime:** the model loads on the first request and stays resident. *Free GPU* drops
-  it and releases the CUDA caching allocator. About 400 MiB of CUDA context remains.
+  it and releases the CUDA caching allocator. About 400 MiB of CUDA context remains. *Quit* frees the model and ends the server process,
+  so nothing is left in RAM or VRAM; the launcher window closes with it.
 - **Language:** the EN/PL switch in the top-right corner is stored in the browser's
   localStorage.
 
